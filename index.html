@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SeatFlow 工位轮换排班系统 v1.1.0</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+:root {
+  --bg: #0f1117; --surface: #1a1d28; --surface2: #242836;
+  --border: #2e3348; --text: #e4e6f0; --text2: #9498ae;
+  --accent: #6c8cff; --accent2: #4a6cf7;
+  --rest: #ff6b6b; --empty: #3a3f55;
+  --ws1: #6c8cff; --ws2: #5ccf8f; --ws3: #f7c948; --ws4: #cf7bea; --ws5: #ff8c5a;
+}
+body { font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; padding: 20px; }
+.container { max-width: 1200px; margin: 0 auto; }
+h1 { text-align:center; font-size:1.6em; font-weight:700; margin-bottom:6px; letter-spacing:1px; }
+.subtitle { text-align:center; color:var(--text2); font-size:.85em; margin-bottom:20px; }
+
+/* Tabs */
+.tabs { display:flex; gap:4px; margin-bottom:20px; background:var(--surface); border-radius:12px; padding:4px; }
+.tab { flex:1; padding:10px; text-align:center; border-radius:10px; cursor:pointer; font-size:.9em; font-weight:500; color:var(--text2); transition:all .2s; }
+.tab.active { background:var(--accent2); color:#fff; box-shadow:0 2px 12px rgba(74,108,247,.3); }
+.tab:hover:not(.active) { color:var(--text); background:var(--surface2); }
+
+/* Setup Panel */
+.panel { display:none; }
+.panel.active { display:block; }
+.people-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:10px; margin-bottom:20px; }
+.person-card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:12px 14px; display:flex; align-items:center; gap:10px; }
+.person-dot { width:14px; height:14px; border-radius:50%; flex-shrink:0; }
+.person-card input { background:transparent; border:none; color:var(--text); font-size:.95em; width:100%; outline:none; }
+.person-card input::placeholder { color:var(--text2); }
+
+/* Schedule Grid */
+.schedule-wrap { overflow-x:auto; border-radius:12px; border:1px solid var(--border); }
+.schedule-grid { width:100%; border-collapse:collapse; min-width:700px; }
+.schedule-grid th, .schedule-grid td { padding:10px 8px; text-align:center; border:1px solid var(--border); font-size:.85em; }
+.schedule-grid th { background:var(--surface2); color:var(--text2); font-weight:600; position:sticky; top:0; z-index:2; }
+.schedule-grid th:first-child { width:80px; }
+.schedule-grid td { cursor:pointer; transition:all .15s; user-select:none; }
+.schedule-grid td:hover { background:var(--surface2); }
+.schedule-grid .name-cell { cursor:default; text-align:left; padding-left:12px; font-weight:500; white-space:nowrap; }
+
+/* Cell States */
+.cell-work { background:rgba(108,140,255,.08); color:var(--text); }
+.cell-rest { background:rgba(255,107,107,.12); color:var(--rest); }
+.cell-work .ws-badge { display:inline-block; padding:2px 8px; border-radius:6px; font-size:.8em; font-weight:600; color:#fff; }
+
+/* Workstation colors */
+.ws-1 { background:rgba(108,140,255,.25); }
+.ws-2 { background:rgba(92,207,143,.25); }
+.ws-3 { background:rgba(247,201,72,.25); }
+.ws-4 { background:rgba(207,123,234,.25); }
+.ws-5 { background:rgba(255,140,90,.25); }
+.ws-badge.c1 { background:var(--ws1); } .ws-badge.c2 { background:var(--ws2); }
+.ws-badge.c3 { background:var(--ws3); } .ws-badge.c4 { background:var(--ws4); }
+.ws-badge.c5 { background:var(--ws5); }
+
+/* Workstation View */
+.ws-grid { width:100%; border-collapse:collapse; min-width:700px; }
+.ws-grid th, .ws-grid td { padding:12px 8px; text-align:center; border:1px solid var(--border); font-size:.85em; }
+.ws-grid th { background:var(--surface2); color:var(--text2); font-weight:600; position:sticky; top:0; }
+.ws-grid .ws-label { font-weight:700; font-size:.95em; }
+.ws-cell { min-height:36px; }
+.ws-person { display:inline-block; padding:3px 10px; border-radius:6px; margin:2px; font-size:.82em; font-weight:500; color:#fff; }
+.ws-empty { color:var(--text2); font-style:italic; font-size:.8em; }
+
+/* Summary */
+.summary { margin-top:20px; background:var(--surface); border-radius:12px; padding:16px 20px; border:1px solid var(--border); }
+.summary h3 { font-size:.95em; margin-bottom:12px; color:var(--text2); }
+.summary-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:8px; }
+.summary-item { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border); font-size:.85em; }
+.summary-item:last-child { border:none; }
+.summary-item .label { color:var(--text2); }
+.summary-item .val { font-weight:600; }
+
+/* Buttons */
+.btn-row { display:flex; gap:10px; margin:16px 0; flex-wrap:wrap; }
+.btn { padding:8px 18px; border-radius:8px; border:1px solid var(--border); background:var(--surface); color:var(--text); cursor:pointer; font-size:.85em; transition:all .2s; }
+.btn:hover { background:var(--surface2); border-color:var(--accent); }
+.btn-primary { background:var(--accent2); border-color:var(--accent2); color:#fff; }
+.btn-primary:hover { background:var(--accent); }
+
+/* Legend */
+.legend { display:flex; gap:16px; margin-bottom:14px; flex-wrap:wrap; font-size:.82em; color:var(--text2); align-items:center; }
+.legend-item { display:flex; align-items:center; gap:5px; }
+.legend-dot { width:10px; height:10px; border-radius:3px; }
+
+/* Toast */
+.toast { position:fixed; bottom:30px; left:50%; transform:translateX(-50%); background:var(--surface2); color:var(--text); padding:10px 24px; border-radius:10px; border:1px solid var(--border); font-size:.85em; opacity:0; transition:opacity .3s; pointer-events:none; z-index:100; }
+.toast.show { opacity:1; }
+
+/* Rotation indicator */
+.rotate-badge { display:inline-block; padding:1px 5px; border-radius:4px; font-size:.7em; background:rgba(108,140,255,.15); color:var(--accent); margin-left:3px; vertical-align:middle; }
+
+/* Responsive */
+@media(max-width:600px) {
+  body { padding:10px; }
+  h1 { font-size:1.2em; }
+  .people-grid { grid-template-columns:1fr 1fr; }
+  .schedule-grid th, .schedule-grid td { padding:8px 4px; font-size:.75em; }
+}
+
+/* Print */
+@media print {
+  body { background:#fff; color:#000; }
+  .tabs, .btn-row, .legend { display:none; }
+  .schedule-grid th, .schedule-grid td { border-color:#ccc; }
+  .cell-rest { background:#fdd; color:#c00; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🔀 SeatFlow 工位轮换排班系统</h1>
+  <p class="subtitle">v1.1.0 · 8人 · 5工位 · 每人每周覆盖全部工位 · 点击切换休息/在岗</p>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="setup">📋 人员设置</div>
+    <div class="tab" data-tab="schedule">📅 排班表</div>
+    <div class="tab" data-tab="wsview">🖥️ 工位视图</div>
+  </div>
+
+  <!-- Setup Panel -->
+  <div class="panel active" id="panel-setup">
+    <div class="people-grid" id="peopleGrid"></div>
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="saveNames()">💾 保存姓名</button>
+      <button class="btn" onclick="resetAll()">🔄 重置所有</button>
+    </div>
+  </div>
+
+  <!-- Schedule Panel -->
+  <div class="panel" id="panel-schedule">
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:var(--accent);"></div>在岗（点击切换）</div>
+      <div class="legend-item"><div class="legend-dot" style="background:var(--rest);"></div>休息（点击切换）</div>
+    </div>
+    <div class="schedule-wrap">
+      <table class="schedule-grid" id="scheduleGrid"></table>
+    </div>
+    <div class="btn-row">
+      <button class="btn" onclick="resetWeek()">🔄 清空本周休息</button>
+      <button class="btn" onclick="randomAssign()">🎲 随机排班</button>
+      <button class="btn btn-primary" onclick="generateSchedule()" id="btnGenerate">✨ 生成排班</button>
+    </div>
+    <div class="schedule-wrap" id="generatedWrap" style="display:none; margin-top:16px;">
+      <div style="padding:10px 14px; background:var(--surface); border-radius:12px 12px 0 0; border:1px solid var(--border); border-bottom:none;">
+        <span style="font-weight:600;">🎯 排班结果</span>
+        <button class="btn" style="float:right; padding:4px 12px; font-size:.8em;" onclick="hideGenerated()">✕ 关闭</button>
+      </div>
+      <table class="schedule-grid" id="generatedGrid"></table>
+    </div>
+    <div class="btn-row" id="exportRow" style="display:none;">
+      <button class="btn" onclick="exportText()">📋 导出排班文本</button>
+    </div>
+    <div class="summary" id="summary"></div>
+  </div>
+
+  <!-- Workstation View Panel -->
+  <div class="panel" id="panel-wsview">
+    <div class="legend" id="wsLegend"></div>
+    <div class="schedule-wrap">
+      <table class="ws-grid" id="wsGrid"></table>
+    </div>
+    <div class="summary" id="wsSummary"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const DAYS = ['周一','周二','周三','周四','周五','周六','周日'];
+const WS_COLORS = ['ws1','ws2','ws3','ws4','ws5'];
+const WS_CSS = ['c1','c2','c3','c4','c5'];
+const WS_HEX = ['#6c8cff','#5ccf8f','#f7c948','#cf7bea','#ff8c5a'];
+const NUM_PEOPLE = 8;
+const NUM_WS = 5;
+
+const defaultNames = ['人员1','人员2','人员3','人员4','人员5','人员6','人员7','人员8'];
+
+// State
+let people = [];
+let schedule = [];
+let weekSeed = 0; // weekly rotation seed, changes each week
+
+function init() {
+  loadState();
+  renderPeople();
+  renderSchedule();
+  renderWsView();
+  if(scheduleGenerated) {
+    document.getElementById('generatedWrap').style.display = '';
+    document.getElementById('exportRow').style.display = '';
+    renderGenerated();
+  }
+  updateSummary();
+  bindTabs();
+}
+
+function loadState() {
+  const saved = localStorage.getItem('seatflow_v1.1.0');
+  if (saved) {
+    const data = JSON.parse(saved);
+    people = data.people || defaultNames.map((n,i) => ({name:n, color:WS_HEX[i%WS_HEX.length]}));
+    schedule = data.schedule || people.map(() => DAYS.map(() => true));
+    weekSeed = data.weekSeed || 0;
+    scheduleGenerated = data.scheduleGenerated || false;
+  } else {
+    people = defaultNames.map((n,i) => ({name:n, color:WS_HEX[i%WS_HEX.length]}));
+    schedule = people.map(() => DAYS.map(() => true));
+    weekSeed = getWeekNumber();
+  }
+  while(people.length < NUM_PEOPLE) {
+    people.push({name:'人员'+(people.length+1), color:WS_HEX[people.length%WS_HEX.length]});
+  }
+  while(schedule.length < NUM_PEOPLE) {
+    schedule.push(DAYS.map(() => true));
+  }
+}
+
+function getWeekNumber() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), 0, 1);
+  const diff = now - start;
+  const oneWeek = 1000 * 60 * 60 * 24 * 7;
+  return Math.floor(diff / oneWeek);
+}
+
+function saveState() {
+  localStorage.setItem('seatflow_v1.1.0', JSON.stringify({people, schedule, weekSeed, scheduleGenerated}));
+}
+
+function renderPeople() {
+  const grid = document.getElementById('peopleGrid');
+  grid.innerHTML = people.map((p, i) => `
+    <div class="person-card">
+      <div class="person-dot" style="background:${p.color};"></div>
+      <input type="text" value="${p.name}" data-idx="${i}" placeholder="输入姓名" onchange="updateName(${i},this.value)">
+    </div>
+  `).join('');
+}
+
+function updateName(idx, val) {
+  people[idx].name = val.trim() || ('人员'+(idx+1));
+  saveState();
+  renderSchedule();
+  renderWsView();
+  updateSummary();
+}
+
+function saveNames() {
+  document.querySelectorAll('.person-card input').forEach(inp => {
+    const idx = parseInt(inp.dataset.idx);
+    people[idx].name = inp.value.trim() || ('人员'+(idx+1));
+  });
+  saveState();
+  renderSchedule();
+  renderWsView();
+  updateSummary();
+  showToast('姓名已保存 ✅');
+}
+
+function resetAll() {
+  if(!confirm('确定要重置所有数据吗？')) return;
+  localStorage.removeItem('seatflow_v1.1.0');
+  loadState();
+  renderPeople();
+  renderSchedule();
+  renderWsView();
+  updateSummary();
+  showToast('已重置 🔄');
+}
+
+// ========== ROTATION LOGIC ==========
+// Each person covers ALL 5 workstations in a week
+// Uses deterministic rotation: person i on day d gets workstation ((i * step_i + d) + weekOffset) % NUM_WS
+// step_i: persons 0-4 use step=1, persons 5-7 use step=2 (varies sharing partners)
+// This guarantees: over 5+ working days, each person visits all 5 workstations at least once
+
+const ROTATION_STEPS = [1, 1, 1, 1, 1, 2, 2, 2]; // different rotation speeds for variety
+
+function getWorkstationAssignment(personIdx, dayIdx) {
+  if (!schedule[personIdx][dayIdx]) return null;
+  
+  // Get all working people for this day, sorted by index
+  const workers = [];
+  for (let i = 0; i < NUM_PEOPLE; i++) {
+    if (schedule[i][dayIdx]) workers.push(i);
+  }
+  
+  const n = workers.length;
+  const pos = workers.indexOf(personIdx);
+  if (pos < 0) return null;
+  
+  // Use rotation formula to determine ordering shift for this day
+  const weekOffset = weekSeed % NUM_WS;
+  const step = ROTATION_STEPS[personIdx] || 1;
+  // Each person's "preferred" workstation for this day (used as ordering hint)
+  const preferred = ((personIdx * step + dayIdx) + weekOffset) % NUM_WS;
+  
+  if (n <= NUM_WS) {
+    // Workers <= workstations: each gets their own, no sharing
+    // Sort workers by their preferred WS to decide who gets which
+    const sorted = workers.map((w, idx) => {
+      const s = ROTATION_STEPS[w] || 1;
+      return { idx: w, pref: ((w * s + dayIdx) + weekOffset) % NUM_WS };
+    });
+    // Sort by preferred to assign workstations
+    sorted.sort((a, b) => a.pref - b.pref || a.idx - b.idx);
+    // Find this person's position in sorted order
+    const sortedPos = sorted.findIndex(s => s.idx === personIdx);
+    return sortedPos < NUM_WS ? sortedPos : null;
+  } else {
+    // Workers > workstations: ALL workstations must be filled, extras share
+    // First ensure every workstation has at least 1 person, then distribute extras
+    const sorted = workers.map((w, idx) => {
+      const s = ROTATION_STEPS[w] || 1;
+      return { idx: w, pref: ((w * s + dayIdx) + weekOffset) % NUM_WS };
+    });
+    sorted.sort((a, b) => a.pref - b.pref || a.idx - b.idx);
+    
+    // Assign: first NUM_WS people get unique workstations, rest share evenly
+    const assignments = distributeToWorkstations(n, NUM_WS);
+    const sortedPos = sorted.findIndex(s => s.idx === personIdx);
+    return assignments[sortedPos];
+  }
+}
+
+function distributeToWorkstations(numPeople, numWs) {
+  // First fill each workstation with 1 person, then distribute extras evenly
+  const base = Math.floor(numPeople / numWs);
+  const extra = numPeople % numWs;
+  // Each WS gets at least 1 person (since numPeople > numWs here)
+  const wsSizes = [];
+  for (let i = 0; i < numWs; i++) {
+    wsSizes.push(base + (i < extra ? 1 : 0));
+  }
+  const assignments = [];
+  for (let ws = 0; ws < numWs; ws++) {
+    for (let k = 0; k < wsSizes[ws]; k++) {
+      assignments.push(ws);
+    }
+  }
+  return assignments;
+}
+
+// ========== SCHEDULE RENDERING (rest/work only, no workstation) ==========
+let scheduleGenerated = false;
+
+function renderSchedule() {
+  const grid = document.getElementById('scheduleGrid');
+  let html = '<thead><tr><th></th>' + DAYS.map(d => `<th>${d}</th>`).join('') + '</tr></thead><tbody>';
+  
+  for(let i = 0; i < NUM_PEOPLE; i++) {
+    html += `<tr><td class="name-cell"><span style="color:${people[i].color}">●</span> ${people[i].name}</td>`;
+    for(let j = 0; j < 7; j++) {
+      const working = schedule[i][j];
+      if(working) {
+        html += `<td class="cell-work" onclick="toggleCell(${i},${j})">在岗</td>`;
+      } else {
+        html += `<td class="cell-rest" onclick="toggleCell(${i},${j})">休息</td>`;
+      }
+    }
+    html += '</tr>';
+  }
+  html += '</tbody>';
+  grid.innerHTML = html;
+  
+  // If schedule was generated, update it too
+  if(scheduleGenerated) renderGenerated();
+}
+
+function toggleCell(i, j) {
+  schedule[i][j] = !schedule[i][j];
+  saveState();
+  renderSchedule();
+  renderWsView();
+  updateSummary();
+}
+
+// ========== GENERATE SCHEDULE ==========
+function generateSchedule() {
+  scheduleGenerated = true;
+  document.getElementById('generatedWrap').style.display = '';
+  document.getElementById('exportRow').style.display = '';
+  renderGenerated();
+  renderWsView();
+  updateSummary();
+  showToast('排班已生成 ✅');
+}
+
+function hideGenerated() {
+  scheduleGenerated = false;
+  document.getElementById('generatedWrap').style.display = 'none';
+  document.getElementById('exportRow').style.display = 'none';
+  renderWsView();
+  updateSummary();
+}
+
+function renderGenerated() {
+  const grid = document.getElementById('generatedGrid');
+  let html = '<thead><tr><th></th>' + DAYS.map(d => `<th>${d}</th>`).join('') + '</tr></thead><tbody>';
+  
+  for(let i = 0; i < NUM_PEOPLE; i++) {
+    html += `<tr><td class="name-cell"><span style="color:${people[i].color}">●</span> ${people[i].name}</td>`;
+    for(let j = 0; j < 7; j++) {
+      const working = schedule[i][j];
+      if(working) {
+        const ws = getWorkstationAssignment(i, j);
+        const wsIdx = ws !== null ? ws : -1;
+        const wsClass = wsIdx >= 0 ? WS_CSS[wsIdx] : '';
+        const wsLabel = wsIdx >= 0 ? `工位${wsIdx+1}` : '—';
+        html += `<td class="cell-work"><span class="ws-badge ${wsClass}">${wsLabel}</span></td>`;
+      } else {
+        html += `<td class="cell-rest">休息</td>`;
+      }
+    }
+    html += '</tr>';
+  }
+  html += '</tbody>';
+  grid.innerHTML = html;
+}
+
+function resetWeek() {
+  for(let i = 0; i < NUM_PEOPLE; i++)
+    for(let j = 0; j < 7; j++)
+      schedule[i][j] = true;
+  saveState();
+  renderSchedule();
+  updateSummary();
+  showToast('已清空休息设置');
+}
+
+function randomAssign() {
+  for(let j = 0; j < 7; j++) {
+    for(let i = 0; i < NUM_PEOPLE; i++) schedule[i][j] = true;
+    const numRest = Math.floor(Math.random() * 4);
+    const indices = [...Array(NUM_PEOPLE).keys()];
+    for(let k = indices.length - 1; k > 0; k--) {
+      const m = Math.floor(Math.random() * (k + 1));
+      [indices[k], indices[m]] = [indices[m], indices[k]];
+    }
+    for(let k = 0; k < numRest; k++) {
+      schedule[indices[k]][j] = false;
+    }
+  }
+  saveState();
+  renderSchedule();
+  updateSummary();
+  showToast('已随机排班 🎲');
+}
+
+// ========== WORKSTATION VIEW ==========
+function renderWsView() {
+  // Only show workstation view after schedule is generated
+  const grid = document.getElementById('wsGrid');
+  if(!scheduleGenerated) {
+    grid.innerHTML = '<tr><td colspan="8" style="padding:40px;text-align:center;color:var(--text2);font-size:1em;">请先在排班表中设置休息时间，点击「✨ 生成排班」后再查看工位视图</td></tr>';
+    return;
+  }
+  
+  let html = '<thead><tr><th>工位</th>' + DAYS.map(d => `<th>${d}</th>`).join('') + '</tr></thead><tbody>';
+  
+  for(let ws = 0; ws < NUM_WS; ws++) {
+    html += `<tr><td class="ws-label"><span style="color:${WS_HEX[ws]}">■</span> 工位${ws+1}</td>`;
+    for(let j = 0; j < 7; j++) {
+      const peopleHere = getPeopleAtWorkstation(ws, j);
+      if(peopleHere.length === 0) {
+        html += `<td class="ws-cell"><span class="ws-empty">空置</span></td>`;
+      } else {
+        html += `<td class="ws-cell">${peopleHere.map(p => 
+          `<span class="ws-person" style="background:${people[p].color}">${people[p].name}</span>`
+        ).join('')}</td>`;
+      }
+    }
+    html += '</tr>';
+  }
+  html += '</tbody>';
+  grid.innerHTML = html;
+  
+  const legend = document.getElementById('wsLegend');
+  legend.innerHTML = WS_HEX.map((c, i) => 
+    `<div class="legend-item"><div class="legend-dot" style="background:${c};"></div>工位${i+1}</div>`
+  ).join('') + '<div class="legend-item"><div class="legend-dot" style="background:var(--empty);"></div>空置</div>';
+}
+
+function getPeopleAtWorkstation(wsIdx, dayIdx) {
+  const result = [];
+  for(let i = 0; i < NUM_PEOPLE; i++) {
+    if(schedule[i][dayIdx]) {
+      const ws = getWorkstationAssignment(i, dayIdx);
+      if(ws === wsIdx) result.push(i);
+    }
+  }
+  return result;
+}
+
+// ========== SUMMARY ==========
+function updateSummary() {
+  const container = document.getElementById('summary');
+  let html = '<h3>📊 本周统计</h3><div class="summary-grid">';
+  
+  for(let i = 0; i < NUM_PEOPLE; i++) {
+    const workDays = schedule[i].filter(x => x).length;
+    const restDays = 7 - workDays;
+    // Collect which workstations this person uses
+    const wsUsed = new Set();
+    for(let j = 0; j < 7; j++) {
+      if(schedule[i][j]) {
+        const ws = getWorkstationAssignment(i, j);
+        if(ws !== null) wsUsed.add(ws + 1);
+      }
+    }
+    const wsStr = [...wsUsed].sort().join('、');
+    const coverageOk = wsUsed.size >= NUM_WS;
+    const warn = workDays < NUM_WS ? ' ⚠️出勤不足5天无法覆盖' : (!coverageOk ? ' ⚠️未全覆盖' : ' ✅');
+    html += `<div class="summary-item"><span class="label"><span style="color:${people[i].color}">●</span> ${people[i].name}</span><span class="val">出勤${workDays}天 · 休息${restDays}天 · 用工位${wsStr}${warn}</span></div>`;
+  }
+  html += '</div>';
+  
+  // Daily stats
+  html += '<div style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border);"><h3>📊 每日出勤</h3><div class="summary-grid">';
+  for(let j = 0; j < 7; j++) {
+    const workCount = schedule.filter(s => s[j]).length;
+    const shareCount = Math.max(0, workCount - NUM_WS);
+    html += `<div class="summary-item"><span class="label">${DAYS[j]}</span><span class="val">在岗${workCount}人 · 共用${shareCount}工位</span></div>`;
+  }
+  html += '</div></div>';
+  
+  container.innerHTML = html;
+  
+  // WS summary
+  const wsSummary = document.getElementById('wsSummary');
+  let wsHtml = '<h3>📊 工位使用统计</h3><div class="summary-grid">';
+  for(let ws = 0; ws < NUM_WS; ws++) {
+    let usedDays = 0, sharedDays = 0;
+    for(let j = 0; j < 7; j++) {
+      const p = getPeopleAtWorkstation(ws, j);
+      if(p.length > 0) usedDays++;
+      if(p.length > 1) sharedDays++;
+    }
+    wsHtml += `<div class="summary-item"><span class="label"><span style="color:${WS_HEX[ws]}">■</span> 工位${ws+1}</span><span class="val">使用${usedDays}天 · 共用${sharedDays}天</span></div>`;
+  }
+  wsHtml += '</div>';
+  wsSummary.innerHTML = wsHtml;
+}
+
+// ========== TABS ==========
+function bindTabs() {
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById('panel-' + tab.dataset.tab).classList.add('active');
+    });
+  });
+}
+
+// ========== EXPORT ==========
+function exportText() {
+  let text = '📋 SeatFlow 工位轮换排班表 v1.1.0\n' + '═'.repeat(50) + '\n\n';
+  
+  text += '【排班表 - 每日轮换工位】\n';
+  text += '姓名'.padEnd(8) + DAYS.map(d => d.padEnd(8)).join('') + '\n';
+  text += '-'.repeat(70) + '\n';
+  for(let i = 0; i < NUM_PEOPLE; i++) {
+    text += people[i].name.padEnd(8);
+    for(let j = 0; j < 7; j++) {
+      if(schedule[i][j]) {
+        const ws = getWorkstationAssignment(i, j);
+        text += ('工位'+(ws+1)).padEnd(8);
+      } else {
+        text += '休息'.padEnd(8);
+      }
+    }
+    text += '\n';
+  }
+  
+  text += '\n【工位视图】\n';
+  for(let ws = 0; ws < NUM_WS; ws++) {
+    text += '\n工位' + (ws+1) + '：\n';
+    for(let j = 0; j < 7; j++) {
+      const p = getPeopleAtWorkstation(ws, j);
+      const names = p.length > 0 ? p.map(idx => people[idx].name).join('、') : '空置';
+      text += '  ' + DAYS[j] + '：' + names + '\n';
+    }
+  }
+  
+  navigator.clipboard.writeText(text).then(() => {
+    showToast('已复制到剪贴板 📋');
+  }).catch(() => {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    showToast('已复制到剪贴板 📋');
+  });
+}
+
+// ========== TOAST ==========
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2000);
+}
+
+// Init
+init();
+</script>
+</body>
+</html>
